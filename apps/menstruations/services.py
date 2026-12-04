@@ -324,8 +324,14 @@ class CyclePredictionService:
             getattr(derniere, c) == getattr(resultat, c) for c in CyclePredictionService.CHAMPS
         ):
             return derniere
+        # « La plus récente » se lit par dateCalcul : deux calculs rapprochés ne doivent
+        # jamais avoir la même valeur (l'horloge de Windows n'a qu'une précision d'environ
+        # 15 ms), sinon `actuelle()` pourrait renvoyer l'ancienne prédiction.
+        maintenant = timezone.now()
+        if derniere and maintenant <= derniere.date_calcul:
+            maintenant = derniere.date_calcul + timedelta(microseconds=1)
         return CyclePrediction.objects.create(
-            utilisateur=utilisateur, date_calcul=timezone.now(), **resultat._asdict()
+            utilisateur=utilisateur, date_calcul=maintenant, **resultat._asdict()
         )
 
     @staticmethod

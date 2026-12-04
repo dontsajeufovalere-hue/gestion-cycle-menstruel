@@ -302,17 +302,19 @@ class ApiTests(APITestCase):
         self.assertEqual(doublon.json()["code"], "FLUX_EN_DOUBLE")
 
     def test_modification_avec_flux_liste_les_dates(self):
-        mid = self.poster("2026-12-10", 4).data["id"]
-        self.client.post(
+        # règles du 7 au 10 décembre ; la date du jour est figée au 11 (un flux n'est pas futur)
+        mid = self.poster("2026-12-07", 4).data["id"]
+        cree = self.client.post(
             "/api/v1/flux/",
-            {"menstruation": mid, "dateObservation": "2026-12-13", "abondance": "MODEREE"},
+            {"menstruation": mid, "dateObservation": "2026-12-10", "abondance": "MODEREE"},
             format="json",
         )
+        self.assertEqual(cree.status_code, 201, cree.content)
         r = self.client.patch(f"/api/v1/menstruations/{mid}/", {"dureeRegles": 2}, format="json")
         self.assertEqual(r.status_code, 409)
         corps = r.json()
         self.assertEqual(corps["code"], "DUREE_INCOMPATIBLE_FLUX")
-        self.assertEqual(corps["details"]["fluxHorsPeriode"], ["2026-12-13"])
+        self.assertEqual(corps["details"]["fluxHorsPeriode"], ["2026-12-10"])
 
     def test_predictions_en_lecture_seule_et_actuelle(self):
         self.poster("2026-11-10", 5)
