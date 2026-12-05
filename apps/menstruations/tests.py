@@ -226,13 +226,96 @@ class ApiTests(APITestCase):
             format="json",
         )
 
+    def poster_id(self, debut, duree):
+        return self.poster(debut, duree).json()["menstruation"]["id"]
+
+    def poster_flux(self, menstruation_id, jour, abondance="MODEREE"):
+        return self.client.post(
+            f"/api/v1/menstruations/{menstruation_id}/flux/",
+            {"dateObservation": jour, "abondance": abondance},
+            format="json",
+        )
+
+    # ------------------------------------------------------------------ menstruations
     def test_creation_reponse_en_camel_case(self):
         r = self.poster("2026-12-10", 4)
         self.assertEqual(r.status_code, 201, r.content)
-        corps = r.json()
+        corps = r.json()["menstruation"]
         self.assertEqual(corps["finRegles"], "2026-12-13")
         self.assertIn("dateCreation", corps)
         self.assertRegex(corps["dateCreation"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+    def test_post_renvoie_menstruation_precedente_et_prediction(self):
+        premiere = self.poster_id("2026-11-10", 5)
+        r = self.poster("2026-12-10", 4)
+        self.assertEqual(r.status_code, 201, r.content)
+        corps = r.json()
+        self.assertEqual(set(corps), {"menstruation", "menstruationPrecedente", "prediction"})
+        self.assertEqual(corps["menstruation"]["dateFin"], "2027-01-08")
+        # la précédente reçoit sa dateFin réelle : la veille du début de la nouvelle
+        self.assertEqual(
+            corps["menstruationPrecedente"],
+            {"id": premiere, "dateDebut": "2026-11-10", "dateFin": "2026-12-09"},
+        )
+        self.assertTrue(corps["prediction"]["predictionPossible"])
+        self.assertEqual(corps["prediction"]["type"], "COMPLETE")
+        self.assertEqual(corps["prediction"]["dateDebutEstimee"], "2027-01-09")
+
+    def test_premiere_menstruation_sans_precedente_et_prediction_partielle(self):
+        corps = self.poster("2026-12-10", 4).json()
+        self.assertIsNone(corps["menstruationPrecedente"])
+        self.assertEqual(corps["prediction"]["type"], "PARTIELLE")
+        self.assertEqual(corps["prediction"]["dureeReglesEstimee"], 4)
+
+    def test_ajout_avant_la_premiere_n_a_pas_de_precedente(self):
+        self.poster("2026-12-10", 4)
+        corps = self.poster("2026-11-10", 5).json()
+        self.assertIsNone(corps["menstruationPrecedente"])
+        self.assertEqual(corps["menstruation"]["dateFin"], "2026-12-09")
+
+    def test_patch_renvoie_la_meme_forme_que_le_post(self):
+        premiere = self.poster_id("2026-11-10", 5)
+        seconde = self.poster_id("2026-12-10", 4)
+        r = self.client.patch(
+            f"/api/v1/menstruations/{seconde}/", {"dateDebut": "2026-12-11"}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        corps = r.json()
+        self.assertEqual(set(corps), {"menstruation", "menstruationPrecedente", "prediction"})
+        self.assertEqual(corps["menstruation"]["dateDebut"], "2026-12-11")
+        self.assertEqual(corps["menstruationPrecedente"]["id"], premiere)
+        self.assertEqual(corps["menstruationPrecedente"]["dateFin"], "2026-12-10")
+        self.assertIn("dateDebutEstimee", corps["prediction"])
+
+    def test_put_non_prevu(self):
+        mid = self.poster_id("2026-12-10", 4)
+        r = self.client.put(
+            f"/api/v1/menstruations/{mid}/", {"dateDebut": "2026-12-10", "dureeRegles": 3}, format="json"
+        )
+        self.assertEqual(r.status_code, 405)
+
+    def test_detail_avec_flux_trie_par_date_et_liste_sans_flux(self):
+        mid = self.poster_id("2026-12-07", 4)
+        self.assertEqual(self.poster_flux(mid, "2026-12-09").status_code, 201)
+        self.assertEqual(self.poster_flux(mid, "2026-12-08", "PEU_ABONDANTE").status_code, 201)
+        detail = self.client.get(f"/api/v1/menstruations/{mid}/").json()
+        self.assertEqual([f["dateObservation"] for f in detail["flux"]], ["2026-12-08", "2026-12-09"])
+        self.assertEqual(
+            {"id", "dateObservation", "abondance"}, {"id", "dateObservation", "abondance"} & set(detail["flux"][0])
+        )
+        self.assertEqual(detail["flux"][0]["abondance"], "PEU_ABONDANTE")
+        liste = self.client.get("/api/v1/menstruations/").json()["results"]
+        self.assertNotIn("flux", liste[0])
+
+    def test_filtres_date_debut_min_et_max(self):
+        for debut in ("2026-08-10", "2026-09-10", "2026-10-10"):
+            self.poster(debut, 4)
+        r = self.client.get("/api/v1/menstruations/?dateDebutMin=2026-09-01&dateDebutMax=2026-09-30")
+        self.assertEqual(r.json()["count"], 1)
+        self.assertEqual(r.json()["results"][0]["dateDebut"], "2026-09-10")
+        r = self.client.get("/api/v1/menstruations/?dateDebutMin=2026-09-15")
+        self.assertEqual(r.json()["count"], 1)  # seulement octobre
+        self.assertEqual(self.client.get("/api/v1/menstruations/?dateDebutMin=pas-une-date").status_code, 400)
 
     def test_format_d_erreur_avec_code_metier(self):
         self.poster("2026-12-10", 4)
@@ -276,39 +359,67 @@ class ApiTests(APITestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_suppression_refusee_pour_une_ancienne_menstruation(self):
-        a = self.poster("2026-11-10", 5).data["id"]
-        b = self.poster("2026-12-10", 4).data["id"]
+        a = self.poster_id("2026-11-10", 5)
+        b = self.poster_id("2026-12-10", 4)
         r = self.client.delete(f"/api/v1/menstruations/{a}/")
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()["code"], "MENSTRUATION_NON_DERNIERE")
         self.assertEqual(self.client.delete(f"/api/v1/menstruations/{b}/").status_code, 204)
 
+    # ------------------------------------------------------------------ flux
     def test_flux_hors_periode_et_doublon(self):
-        mid = self.poster("2026-12-10", 4).data["id"]
-
-        def poster_flux(jour):
-            return self.client.post(
-                "/api/v1/flux/",
-                {"menstruation": mid, "dateObservation": jour, "abondance": "MODEREE"},
-                format="json",
-            )
-
-        self.assertEqual(poster_flux("2026-12-12").status_code, 201)
-        hors = poster_flux("2026-12-14")
+        # règles du 5 au 8 décembre ; « aujourd'hui » est le 11 : les dates restent non futures
+        mid = self.poster_id("2026-12-05", 4)
+        self.assertEqual(self.poster_flux(mid, "2026-12-05").status_code, 201)
+        cree = self.poster_flux(mid, "2026-12-06", "TRES_ABONDANTE")
+        self.assertEqual(cree.status_code, 201, cree.content)
+        self.assertEqual(
+            set(cree.json()), {"id", "dateObservation", "abondance", "dateCreation"}
+        )
+        hors = self.poster_flux(mid, "2026-12-10")
         self.assertEqual(hors.status_code, 400)
         self.assertEqual(hors.json()["code"], "FLUX_HORS_PERIODE")
-        doublon = poster_flux("2026-12-12")
+        doublon = self.poster_flux(mid, "2026-12-06")
         self.assertEqual(doublon.status_code, 409)
         self.assertEqual(doublon.json()["code"], "FLUX_EN_DOUBLE")
 
+    def test_liste_des_flux_d_une_menstruation(self):
+        mid = self.poster_id("2026-12-07", 4)
+        self.poster_flux(mid, "2026-12-09")
+        self.poster_flux(mid, "2026-12-08")
+        r = self.client.get(f"/api/v1/menstruations/{mid}/flux/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["count"], 2)
+        self.assertEqual(
+            [f["dateObservation"] for f in r.json()["results"]], ["2026-12-08", "2026-12-09"]
+        )
+
+    def test_corriger_et_supprimer_un_flux(self):
+        mid = self.poster_id("2026-12-07", 4)
+        flux_id = self.poster_flux(mid, "2026-12-08").json()["id"]
+        url = f"/api/v1/flux/{flux_id}/"
+        r = self.client.patch(url, {"abondance": "TRES_ABONDANTE"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["abondance"], "TRES_ABONDANTE")
+        r = self.client.patch(url, {"dateObservation": "2026-12-11"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["code"], "FLUX_HORS_PERIODE")
+        autre = self.poster_flux(mid, "2026-12-09").json()["id"]
+        r = self.client.patch(url, {"dateObservation": "2026-12-09"}, format="json")
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()["code"], "FLUX_EN_DOUBLE")
+        self.assertEqual(self.client.delete(f"/api/v1/flux/{autre}/").status_code, 204)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_pas_de_route_flux_a_plat(self):
+        # la création et la liste passent par /menstruations/{id}/flux/
+        self.assertEqual(self.client.get("/api/v1/flux/").status_code, 404)
+        self.assertEqual(self.client.post("/api/v1/flux/", {}, format="json").status_code, 404)
+
     def test_modification_avec_flux_liste_les_dates(self):
         # règles du 7 au 10 décembre ; la date du jour est figée au 11 (un flux n'est pas futur)
-        mid = self.poster("2026-12-07", 4).data["id"]
-        cree = self.client.post(
-            "/api/v1/flux/",
-            {"menstruation": mid, "dateObservation": "2026-12-10", "abondance": "MODEREE"},
-            format="json",
-        )
+        mid = self.poster_id("2026-12-07", 4)
+        cree = self.poster_flux(mid, "2026-12-10")
         self.assertEqual(cree.status_code, 201, cree.content)
         r = self.client.patch(f"/api/v1/menstruations/{mid}/", {"dureeRegles": 2}, format="json")
         self.assertEqual(r.status_code, 409)
@@ -316,14 +427,106 @@ class ApiTests(APITestCase):
         self.assertEqual(corps["code"], "DUREE_INCOMPATIBLE_FLUX")
         self.assertEqual(corps["details"]["fluxHorsPeriode"], ["2026-12-10"])
 
-    def test_predictions_en_lecture_seule_et_actuelle(self):
+    # ------------------------------------------------------------------ prédictions
+    def test_prediction_courante_dans_les_trois_cas_toujours_200(self):
+        # 1. aucune menstruation
+        r = self.client.get("/api/v1/predictions/courante/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["predictionPossible"], False)
+        self.assertIn("message", r.json())
+        # 2. une menstruation : partielle
+        self.poster("2026-11-10", 5)
+        r = self.client.get("/api/v1/predictions/courante/")
+        self.assertEqual(r.status_code, 200)
+        corps = r.json()
+        self.assertEqual(corps["type"], "PARTIELLE")
+        self.assertTrue(corps["predictionPossible"])
+        self.assertIsNone(corps["dateDebutEstimee"])
+        self.assertEqual(corps["dureeReglesEstimee"], 5)
+        self.assertIsNone(corps["enRetardDeJours"])
+        # 3. deux menstruations : complète
+        self.poster("2026-12-10", 4)
+        corps = self.client.get("/api/v1/predictions/courante/").json()
+        self.assertEqual(corps["type"], "COMPLETE")
+        self.assertEqual(corps["dateDebutEstimee"], "2027-01-09")
+        self.assertEqual(corps["finReglesEstimee"], "2027-01-13")
+        self.assertEqual(corps["dateFinEstimee"], "2027-02-07")
+        self.assertIsNone(corps["enRetardDeJours"])
+
+    def test_prediction_en_retard_n_est_pas_decalee(self):
         self.poster("2026-11-10", 5)
         self.poster("2026-12-10", 4)
+        with aujourdhui(date(2027, 1, 12)):
+            corps = self.client.get("/api/v1/predictions/courante/").json()
+        self.assertEqual(corps["enRetardDeJours"], 3)
+        self.assertEqual(corps["dateDebutEstimee"], "2027-01-09")  # estimation inchangée
+
+    def test_predictions_en_lecture_seule(self):
+        self.poster("2026-11-10", 5)
         self.assertEqual(self.client.post("/api/v1/predictions/", {}, format="json").status_code, 405)
-        r = self.client.get("/api/v1/predictions/actuelle/")
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["dateDebutEstimee"], "2027-01-09")
-        self.assertIsNone(r.json()["retardJours"])
+        self.assertEqual(self.client.get("/api/v1/predictions/").json()["count"], 1)
+
+    # ------------------------------------------------------------------ calendrier
+    def test_calendrier_distingue_le_reel_et_l_estime(self):
+        premiere = self.poster_id("2026-11-10", 5)
+        seconde = self.poster_id("2026-12-10", 4)
+        decembre = self.client.get("/api/v1/calendrier/?mois=2026-12")
+        self.assertEqual(decembre.status_code, 200, decembre.content)
+        corps = decembre.json()
+        self.assertEqual(corps["mois"], "2026-12")
+        self.assertEqual(
+            corps["reglesReelles"],
+            [{"menstruationId": seconde, "debut": "2026-12-10", "fin": "2026-12-13"}],
+        )
+        self.assertIsNone(corps["reglesEstimees"])  # les règles estimées tombent en janvier
+        novembre = self.client.get("/api/v1/calendrier/?mois=2026-11").json()
+        self.assertEqual(novembre["reglesReelles"][0]["menstruationId"], premiere)
+        self.assertEqual(novembre["reglesReelles"][0]["fin"], "2026-11-14")
+        janvier = self.client.get("/api/v1/calendrier/?mois=2027-01").json()
+        self.assertEqual(janvier["reglesReelles"], [])
+        self.assertEqual(janvier["reglesEstimees"], {"debut": "2027-01-09", "fin": "2027-01-13"})
+
+    def test_calendrier_une_menstruation_a_cheval_sur_deux_mois(self):
+        mid = self.poster_id("2026-11-28", 5)  # règles du 28 novembre au 2 décembre
+        for mois in ("2026-11", "2026-12"):
+            reelles = self.client.get(f"/api/v1/calendrier/?mois={mois}").json()["reglesReelles"]
+            self.assertEqual([r["menstruationId"] for r in reelles], [mid], mois)
+        self.assertEqual(self.client.get("/api/v1/calendrier/?mois=2026-10").json()["reglesReelles"], [])
+        self.assertEqual(self.client.get("/api/v1/calendrier/?mois=2027-01").json()["reglesReelles"], [])
+
+    def test_calendrier_sans_estimation_complete(self):
+        # aucune menstruation
+        corps = self.client.get("/api/v1/calendrier/?mois=2026-12").json()
+        self.assertEqual(corps["reglesReelles"], [])
+        self.assertIsNone(corps["reglesEstimees"])
+        # une seule menstruation, sans durée de cycle connue : prédiction partielle
+        self.poster("2026-12-10", 4)
+        corps = self.client.get("/api/v1/calendrier/?mois=2027-01").json()
+        self.assertIsNone(corps["reglesEstimees"])
+
+    def test_calendrier_sans_parametre_donne_le_mois_en_cours(self):
+        mid = self.poster_id("2026-12-10", 4)
+        corps = self.client.get("/api/v1/calendrier/").json()
+        self.assertEqual(corps["mois"], "2026-12")  # la date du jour est figée au 11 décembre
+        self.assertEqual(corps["reglesReelles"][0]["menstruationId"], mid)
+
+    def test_calendrier_mois_invalide(self):
+        for mauvais in ("2027-13", "2027-00", "janvier", "2027-1", "27-01", "1500-01"):
+            r = self.client.get("/api/v1/calendrier/", {"mois": mauvais})
+            self.assertEqual(r.status_code, 400, mauvais)
+            self.assertEqual(r.json()["code"], "VALIDATION_ERROR")
+            self.assertIn("mois", r.json()["details"])
+
+    def test_calendrier_ne_montre_que_ses_propres_menstruations(self):
+        self.poster("2026-12-10", 4)
+        autre = Utilisateur.objects.create_user(email="autre@exemple.cm", password="motdepasse1")
+        self.client.force_authenticate(autre)
+        corps = self.client.get("/api/v1/calendrier/?mois=2026-12").json()
+        self.assertEqual(corps["reglesReelles"], [])
+        self.client.force_authenticate(None)
+        r = self.client.get("/api/v1/calendrier/?mois=2026-12")
+        self.assertEqual(r.status_code, 401)
+        self.assertEqual(r.json()["code"], "TOKEN_INVALIDE")
 
     def test_profil_date_non_modifiable_et_cycle_modifiable(self):
         profil = Profil.objects.create(

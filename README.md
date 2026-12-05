@@ -26,11 +26,12 @@ L'utilisatrice enregistre ses menstruations, note ses symptômes et son humeur, 
 | Comptes | Inscription, connexion JWT, déconnexion, mot de passe oublié/changé, profil, suppression du compte | ✅ |
 | Menstruations | Ajout, modification, suppression avec règles de cohérence ; flux journalier | ✅ |
 | Prédictions | Prochaine menstruation estimée (complète ou partielle), retard conservé | ✅ |
-| Symptômes et humeurs | Catalogues + enregistrements avec intensité de 1 à 5 | 🟡 CRUD (règles fines à venir) |
-| Suivi SOPK | Déclaration, manifestations, observations | 🟡 CRUD + contrôle d'accès |
-| Contenus éducatifs | Catégories, articles, recherche par mot-clé | 🟡 CRUD |
+| Symptômes et humeurs | Catalogues + enregistrements (1 par jour et par élément, intensité 1 à 5, éléments actifs) | ✅ |
+| Suivi SOPK | Déclaration, pause, suppression, manifestations, observations | ✅ |
+| Contenus éducatifs | Catégories, articles, recherche par mot-clé (sans casse ni accents) | ✅ |
 | Assistant | Conversations et messages | 🟡 CRUD (réponse de l'IA à venir) |
-| Statistiques, calendrier | — | ⏳ à venir |
+| Calendrier | Règles réelles et estimées d'un mois | ✅ |
+| Statistiques | Tableau de bord, cycles, symptômes, humeurs, SOPK, par période (1M, 3M, 6M, TOUT) | ✅ |
 
 ✅ terminé · 🟡 partiel · ⏳ non commencé. Détail dans la [feuille de route](#feuille-de-route).
 
@@ -47,6 +48,7 @@ pip install -r requirements.txt
 python manage.py makemigrations comptes menstruations suivi_quotidien sopk assistant education
 python manage.py migrate
 python manage.py createsuperuser                       # crée un compte SUPER_ADMIN (email + mot de passe)
+python manage.py charger_catalogues                    # symptômes, humeurs et manifestations SOPK de départ (facultatif)
 python manage.py runserver
 ```
 
@@ -83,7 +85,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/menstruations/ \
 **3. Lire la prédiction** :
 
 ```bash
-curl http://127.0.0.1:8000/api/v1/predictions/actuelle/ \
+curl http://127.0.0.1:8000/api/v1/predictions/courante/ \
   -H "Authorization: Bearer <jetons.acces>"
 ```
 
@@ -135,10 +137,11 @@ gestion-cycle-menstruel/
 │   ├── menstruations/       # Menstruation, Flux, CyclePrediction + services de calcul
 │   │   ├── calculs.py       #   calculs purs (sans base de données)
 │   │   └── services.py      #   règles métier : ajout, modification, suppression, prédiction
-│   ├── suivi_quotidien/     # Symptômes et humeurs
+│   ├── suivi_quotidien/     # Symptômes et humeurs (catalogues + enregistrements)
 │   ├── sopk/                # Suivi SOPK
 │   ├── assistant/           # Conversations et messages
-│   └── education/           # Catégories et contenus éducatifs
+│   ├── education/           # Catégories et contenus éducatifs, recherche
+│   └── statistiques/        # Statistiques calculées à la demande (sans table)
 └── docs/                    # documentation (API, conception, spécification)
 ```
 
@@ -174,10 +177,8 @@ Les tests couvrent les calculs et la prédiction (dont l'exemple chiffré du doc
 
 **Prochaines étapes**
 
-1. Aligner les routes et réponses sur la [spécification](docs/specification-api.md) (`/menstruations/{id}/flux/`, `/predictions/courante/`, `/catalogues/...`, `/contenus/`, `/sopk/`…).
-2. Enregistrements quotidiens : un seul par jour et par élément (mise à jour de l'intensité), refus des éléments de catalogue inactifs, dates non futures.
-3. Contenus : recherche par `ContenuSearchService`, `CATEGORIE_NON_VIDE`.
-4. Statistiques, calendrier, réponse de l'IA dans l'assistant.
-5. Contenu initial des catalogues (symptômes, humeurs, manifestations SOPK).
+1. Assistant : réponse de l'IA et route `/conversations/{id}/messages/` (version ultérieure).
+2. Figer la forme des statistiques avec l'équipe (réponses provisoires dans la spécification).
+3. Mise en production : PostgreSQL, `DEBUG=0`, CORS pour le front, documentation Swagger.
 
 **Limite connue** : l'administration Django écrit directement en base et contourne les services ; l'utiliser en lecture pour les menstruations.

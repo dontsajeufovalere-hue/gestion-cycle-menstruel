@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "apps.sopk",
     "apps.assistant",
     "apps.education",
+    "apps.statistiques",
 ]
 
 # Modèle utilisateur personnalisé (à définir avant la première migration)

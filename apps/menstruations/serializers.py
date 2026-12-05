@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from common.serializers import RelationDuProprietaire, utilisateur_courant
+from common.serializers import utilisateur_courant
 
 from .models import CyclePrediction, Flux, Menstruation
 from .services import CyclePredictionService, MenstruationService
@@ -40,35 +40,48 @@ class MenstruationSerializer(serializers.ModelSerializer):
 
 
 class FluxSerializer(serializers.ModelSerializer):
-    # Seulement les menstruations de la personne connectée
-    menstruation = RelationDuProprietaire(queryset=Menstruation.objects.all())
+    """Un flux est toujours rattaché à une menstruation : elle vient de l'URL
+    (`/menstruations/{id}/flux/`) ou du flux lui-même (`/flux/{id}/`), jamais du corps."""
 
     class Meta:
         model = Flux
-        fields = "__all__"
+        fields = ["id", "date_observation", "abondance", "date_creation"]
+        read_only_fields = ["id", "date_creation"]
         # L'unicité (menstruation, jour) est vérifiée par le service : 409 FLUX_EN_DOUBLE
         validators = []
 
     def validate(self, attrs):
-        menstruation = attrs.get("menstruation") or self.instance.menstruation
-        date_observation = attrs.get("date_observation") or self.instance.date_observation
-        MenstruationService.valider_date_flux(menstruation, date_observation, self.instance)
+        if self.instance is not None:
+            menstruation = self.instance.menstruation
+            jour = attrs.get("date_observation", self.instance.date_observation)
+        else:
+            menstruation = self.context["menstruation"]
+            jour = attrs["date_observation"]
+        MenstruationService.valider_date_flux(menstruation, jour, self.instance)
         return attrs
+
+
+class MenstruationDetailSerializer(MenstruationSerializer):
+    """Détail d'une menstruation : ses champs plus le flux journalier trié par date."""
+
+    flux = FluxSerializer(many=True, read_only=True)
+
+    class Meta(MenstruationSerializer.Meta):
+        pass
+
+
+class MenstruationPrecedenteSerializer(serializers.ModelSerializer):
+    """La menstruation précédente, dont la dateFin vient d'être recalculée."""
+
+    class Meta:
+        model = Menstruation
+        fields = ["id", "date_debut", "date_fin"]
 
 
 class CyclePredictionSerializer(serializers.ModelSerializer):
     class Meta:
         model = CyclePrediction
         fields = "__all__"
-
-
-class PredictionActuelleSerializer(CyclePredictionSerializer):
-    """Prédiction affichée + retard éventuel (estimation conservée, décision 10)."""
-
-    retard_jours = serializers.SerializerMethodField()
-
-    def get_retard_jours(self, obj):
-        return CyclePredictionService.retard_jours(obj)
 
 
 class PredictionCouranteSerializer(serializers.ModelSerializer):

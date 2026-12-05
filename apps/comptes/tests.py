@@ -10,7 +10,7 @@ from rest_framework.test import APITestCase
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
 from apps.menstruations.models import Menstruation
-from apps.sopk.models import ManifestationSOPK, SuiviSOPK
+from apps.sopk.models import ManifestationSOPK
 from apps.suivi_quotidien.models import Symptome
 
 from .models import CodeReinitialisation, Profil, Utilisateur
@@ -148,7 +148,7 @@ class ConnexionEtJetonsTests(BaseApi):
         self.assertEqual(self.connecter().json()["code"], "TROP_DE_REQUETES")
 
     def test_routes_protegees_sans_jeton_ou_avec_jeton_invalide(self):
-        for url in ("/profil/", "/menstruations/", "/symptomes/", "/contenus-educatifs/"):
+        for url in ("/profil/", "/menstruations/", "/catalogues/symptomes/", "/contenus/"):
             r = self.client.get(f"{BASE}{url}")
             self.assertEqual(r.status_code, 401, url)
             self.assertEqual(r.json()["code"], "TOKEN_INVALIDE")
@@ -327,7 +327,7 @@ class IsolationEtRolesTests(BaseApi):
         r = self.client.post(
             f"{BASE}/menstruations/", {"dateDebut": "2026-12-01", "dureeRegles": 5}, format="json"
         )
-        self.menstruation = r.json()["id"]
+        self.menstruation = r.json()["menstruation"]["id"]
 
     def test_menstruation_d_une_autre_utilisatrice_est_introuvable(self):
         self.client.force_authenticate(self.b)
@@ -351,19 +351,26 @@ class IsolationEtRolesTests(BaseApi):
             format="json",
         )
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(Menstruation.objects.get(pk=r.json()["id"]).utilisateur, self.b)
+        self.assertEqual(Menstruation.objects.get(pk=r.json()["menstruation"]["id"]).utilisateur, self.b)
 
-    def test_flux_sur_la_menstruation_d_une_autre_refuse(self):
-        corps = {"menstruation": self.menstruation, "dateObservation": "2026-12-02", "abondance": "MODEREE"}
+    def test_flux_sur_la_menstruation_d_une_autre_introuvable(self):
+        corps = {"dateObservation": "2026-12-02", "abondance": "MODEREE"}
+        url = f"{BASE}/menstruations/{self.menstruation}/flux/"
         self.client.force_authenticate(self.b)
-        r = self.client.post(f"{BASE}/flux/", corps, format="json")
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.client.post(url, corps, format="json").status_code, 404)
+        self.assertEqual(self.client.get(url).status_code, 404)
         self.client.force_authenticate(self.a)
-        self.assertEqual(self.client.post(f"{BASE}/flux/", corps, format="json").status_code, 201)
-        flux_id = self.client.get(f"{BASE}/flux/").json()["results"][0]["id"]
+        r = self.client.post(url, corps, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        flux_id = r.json()["id"]
+        self.assertEqual(self.client.get(url).json()["count"], 1)
         self.client.force_authenticate(self.b)
-        self.assertEqual(self.client.get(f"{BASE}/flux/").json()["count"], 0)
-        self.assertEqual(self.client.get(f"{BASE}/flux/{flux_id}/").status_code, 404)
+        for reponse in (
+            self.client.patch(f"{BASE}/flux/{flux_id}/", {"abondance": "PEU_ABONDANTE"}, format="json"),
+            self.client.delete(f"{BASE}/flux/{flux_id}/"),
+        ):
+            self.assertEqual(reponse.status_code, 404)
+            self.assertEqual(reponse.json()["code"], "INTROUVABLE")
 
     def test_predictions_et_enregistrements_isoles(self):
         symptome = Symptome.objects.create(nom="Crampes")
@@ -374,55 +381,62 @@ class IsolationEtRolesTests(BaseApi):
         self.assertEqual(self.client.get(f"{BASE}/predictions/").json()["count"], 1)
         self.client.force_authenticate(self.b)
         self.assertEqual(self.client.get(f"{BASE}/predictions/").json()["count"], 0)
-        self.assertEqual(self.client.get(f"{BASE}/predictions/actuelle/").status_code, 404)
+        courante = self.client.get(f"{BASE}/predictions/courante/")
+        self.assertEqual(courante.status_code, 200)
+        self.assertFalse(courante.json()["predictionPossible"])  # pas celle de A
         self.assertEqual(self.client.get(f"{BASE}/enregistrements-symptomes/").json()["count"], 0)
 
     def test_catalogues_ecriture_super_admin_seulement(self):
-        r = self.client.post(f"{BASE}/symptomes/", {"nom": "Migraine"}, format="json")
+        r = self.client.post(f"{BASE}/catalogues/symptomes/", {"nom": "Migraine"}, format="json")
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["code"], "ACCES_REFUSE")
         self.client.force_authenticate(self.admin)
-        r = self.client.post(f"{BASE}/symptomes/", {"nom": "Migraine"}, format="json")
+        r = self.client.post(f"{BASE}/catalogues/symptomes/", {"nom": "Migraine"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(self.client.post(f"{BASE}/categories/", {"nom": "Cycle"}, format="json").status_code, 201)
 
     def test_les_elements_inactifs_ne_sont_visibles_que_par_le_super_admin(self):
         Symptome.objects.create(nom="Actif")
         Symptome.objects.create(nom="Retiré", actif=False)
-        self.assertEqual(self.client.get(f"{BASE}/symptomes/").json()["count"], 1)
+        self.assertEqual(self.client.get(f"{BASE}/catalogues/symptomes/").json()["count"], 1)
         self.client.force_authenticate(self.admin)
-        self.assertEqual(self.client.get(f"{BASE}/symptomes/").json()["count"], 2)
+        self.assertEqual(self.client.get(f"{BASE}/catalogues/symptomes/").json()["count"], 2)
 
     def test_contenus_lecture_pour_tous_ecriture_super_admin(self):
         r = self.client.post(f"{BASE}/categories/", {"nom": "Cycle"}, format="json")
         self.assertEqual(r.status_code, 403)
-        self.assertEqual(self.client.get(f"{BASE}/contenus-educatifs/").status_code, 200)
-        self.assertEqual(self.client.delete(f"{BASE}/contenus-educatifs/{self.menstruation}/").status_code, 403)
+        self.assertEqual(self.client.get(f"{BASE}/contenus/").status_code, 200)
+        self.assertEqual(self.client.delete(f"{BASE}/contenus/{self.menstruation}/").status_code, 403)
 
-    def test_suivi_sopk(self):
+    def test_suivi_sopk_isole_entre_utilisatrices(self):
         manifestation = ManifestationSOPK.objects.create(nom="Acné")
         obs = {"manifestation": str(manifestation.pk), "dateObservation": "2026-12-05", "intensite": 3}
         # sans suivi : 403 SOPK_NON_ACTIVE sur les routes d'observation
-        r = self.client.post(f"{BASE}/observations-sopk/", obs, format="json")
+        r = self.client.post(f"{BASE}/sopk/observations/", obs, format="json")
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()["code"], "SOPK_NON_ACTIVE")
-        self.assertEqual(self.client.get(f"{BASE}/observations-sopk/").json()["code"], "SOPK_NON_ACTIVE")
-        # déclaration : la création vaut déclaration, une seule fois
-        self.assertEqual(self.client.post(f"{BASE}/suivis-sopk/", {}, format="json").status_code, 201)
-        r = self.client.post(f"{BASE}/suivis-sopk/", {}, format="json")
+        self.assertEqual(self.client.get(f"{BASE}/sopk/").status_code, 404)
+        # déclaration : une seule fois
+        self.assertEqual(self.client.post(f"{BASE}/sopk/", {}, format="json").status_code, 201)
+        r = self.client.post(f"{BASE}/sopk/", {}, format="json")
         self.assertEqual(r.status_code, 409)
         self.assertEqual(r.json()["code"], "SOPK_DEJA_DECLARE")
-        r = self.client.post(f"{BASE}/observations-sopk/", obs, format="json")
+        r = self.client.post(f"{BASE}/sopk/observations/", obs, format="json")
         self.assertEqual(r.status_code, 201, r.content)
-        # isolement
+        observation_id = r.json()["id"]
+        # une autre utilisatrice n'a pas de suivi, ne voit rien et ne peut rien lire
         self.client.force_authenticate(self.b)
-        self.assertEqual(self.client.get(f"{BASE}/suivis-sopk/").json()["count"], 0)
-        self.assertEqual(self.client.get(f"{BASE}/observations-sopk/").json()["code"], "SOPK_NON_ACTIVE")
-        # pause : les observations redeviennent inaccessibles
+        self.assertEqual(self.client.get(f"{BASE}/sopk/").status_code, 404)
+        self.assertEqual(self.client.get(f"{BASE}/sopk/observations/").json()["code"], "SOPK_NON_ACTIVE")
+        # même avec son propre suivi, l'observation de A reste introuvable
+        self.assertEqual(self.client.post(f"{BASE}/sopk/", {}, format="json").status_code, 201)
+        self.assertEqual(self.client.get(f"{BASE}/sopk/observations/").json()["count"], 0)
+        self.assertEqual(self.client.get(f"{BASE}/sopk/observations/{observation_id}/").status_code, 404)
+        self.assertEqual(self.client.delete(f"{BASE}/sopk/observations/{observation_id}/").status_code, 404)
+        # pause chez A : les observations redeviennent inaccessibles
         self.client.force_authenticate(self.a)
-        suivi = SuiviSOPK.objects.get(utilisateur=self.a)
-        self.client.patch(f"{BASE}/suivis-sopk/{suivi.pk}/", {"actif": False}, format="json")
-        self.assertEqual(self.client.get(f"{BASE}/observations-sopk/").status_code, 403)
+        self.client.patch(f"{BASE}/sopk/", {"actif": False}, format="json")
+        self.assertEqual(self.client.get(f"{BASE}/sopk/observations/").status_code, 403)
 
     def test_conversations_isolees(self):
         r = self.client.post(f"{BASE}/conversations/", {"titre": "Règles irrégulières"}, format="json")

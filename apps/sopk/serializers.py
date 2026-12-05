@@ -1,31 +1,31 @@
 from rest_framework import serializers
 
-from common.exceptions import RegleMetierError
-from common.serializers import utilisateur_courant
+from common.serializers import ObservationQuotidienneSerializer
 
+from .acces import verifier_suivi_actif
 from .models import ManifestationSOPK, SuiviManifestationSOPK, SuiviSOPK
 
 
 class SuiviSOPKSerializer(serializers.ModelSerializer):
-    utilisateur = utilisateur_courant()
+    """Lecture seule : le suivi se crée par POST /sopk/ (sans corps) et se modifie par
+    PATCH /sopk/ (voir ModifierSuiviSOPKSerializer)."""
 
     class Meta:
         model = SuiviSOPK
-        fields = "__all__"
-        read_only_fields = ["date_declaration"]
+        fields = ["id", "date_declaration", "actif"]
+        read_only_fields = fields
 
-    def validate(self, attrs):
-        if self.instance is None:
-            utilisateur = self.context["request"].user
-            if SuiviSOPK.objects.filter(utilisateur=utilisateur).exists():
-                raise RegleMetierError("SOPK_DEJA_DECLARE", "Le suivi SOPK est déjà déclaré.")
-        return attrs
+
+class ModifierSuiviSOPKSerializer(serializers.Serializer):
+    """PATCH /sopk/ : `actif` est obligatoire (pause ou reprise du suivi)."""
+
+    actif = serializers.BooleanField()
 
 
 class ManifestationSOPKSerializer(serializers.ModelSerializer):
     class Meta:
         model = ManifestationSOPK
-        fields = "__all__"
+        fields = ["id", "nom", "description", "actif"]
 
 
 class SuiviActifCourant:
@@ -35,17 +35,28 @@ class SuiviActifCourant:
 
     def __call__(self, serializer_field):
         utilisateur = serializer_field.context["request"].user
-        suivi = SuiviSOPK.objects.filter(utilisateur=utilisateur).first()
-        if suivi is None or not suivi.actif:
-            raise RegleMetierError(
-                "SOPK_NON_ACTIVE", "Le suivi SOPK n'est pas déclaré ou est en pause."
-            )
-        return suivi
+        return verifier_suivi_actif(utilisateur)
 
 
-class SuiviManifestationSOPKSerializer(serializers.ModelSerializer):
+class SuiviManifestationSOPKSerializer(ObservationQuotidienneSerializer):
+    champ_element = "manifestation"
+    # Le suivi de la personne connectée, jamais lu dans le corps
     suivi = serializers.HiddenField(default=SuiviActifCourant())
+    manifestation = serializers.PrimaryKeyRelatedField(queryset=ManifestationSOPK.objects.all())
 
-    class Meta:
+    class Meta(ObservationQuotidienneSerializer.Meta):
         model = SuiviManifestationSOPK
-        fields = "__all__"
+        fields = [
+            "id",
+            "suivi",
+            "manifestation",
+            "date_observation",
+            "intensite",
+            "zones_concernees",
+        ]
+
+    def filtre_proprietaire(self, instance):
+        return {"suivi": instance.suivi}
+
+    def validate_manifestation(self, valeur):
+        return self.verifier_actif(valeur)
