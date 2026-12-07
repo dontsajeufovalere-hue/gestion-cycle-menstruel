@@ -2,7 +2,9 @@
 import os
 from datetime import timedelta
 from pathlib import Path
+from dotenv import load_dotenv
 
+load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-me")
@@ -26,9 +28,9 @@ INSTALLED_APPS = [
     "apps.menstruations",
     "apps.suivi_quotidien",
     "apps.sopk",
-    "apps.assistant",
     "apps.education",
     "apps.statistiques",
+    "apps.assistant"
 ]
 
 # Modèle utilisateur personnalisé (à définir avant la première migration)

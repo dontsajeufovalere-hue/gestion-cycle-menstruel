@@ -1,41 +1,29 @@
 from django.conf import settings
 from django.db import models
 
-from common.models import BaseModel
 
-
-class Conversation(BaseModel):
-    utilisateur = models.ForeignKey(
+class Conversation(models.Model):
+    utilisatrice = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="conversations"
     )
-    titre = models.CharField(max_length=200)
-    date_creation = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ["-date_creation"]
-        verbose_name = "conversation"
-        verbose_name_plural = "conversations"
+    cree_le = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
-        return self.titre
+        return f"Conversation {self.pk}"
 
 
-class Message(BaseModel):
-    class Auteur(models.TextChoices):
-        UTILISATEUR = "UTILISATEUR", "Utilisateur"
-        IA = "IA", "IA"
+class Message(models.Model):
+    ROLES = [("utilisatrice", "Utilisatrice"), ("chatbot", "Chatbot")]
 
-    conversation = models.ForeignKey(
-        Conversation, on_delete=models.CASCADE, related_name="messages"
-    )
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    role = models.CharField(max_length=20, choices=ROLES)
     contenu = models.TextField()
-    auteur = models.CharField(max_length=20, choices=Auteur.choices)
-    date_envoi = models.DateTimeField(auto_now_add=True)
+    cree_le = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["date_envoi"]
-        verbose_name = "message"
-        verbose_name_plural = "messages"
+        ordering = ["cree_le"]
 
-    def __str__(self):
-        return f"{self.auteur} – {self.contenu[:40]}"
+
+from django.db import models
+
+# Create your models here.
