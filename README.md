@@ -26,12 +26,11 @@ L'utilisatrice enregistre ses menstruations, note ses symptômes et son humeur, 
 | Comptes | Inscription, connexion JWT, déconnexion, mot de passe oublié/changé, profil, suppression du compte | ✅ |
 | Menstruations | Ajout, modification, suppression avec règles de cohérence ; flux journalier | ✅ |
 | Prédictions | Prochaine menstruation estimée (complète ou partielle), retard conservé | ✅ |
-| Symptômes et humeurs | Catalogues + enregistrements (1 par jour et par élément, intensité 1 à 5, éléments actifs) | ✅ |
-| Suivi SOPK | Déclaration, pause, suppression, manifestations, observations | ✅ |
-| Contenus éducatifs | Catégories, articles, recherche par mot-clé (sans casse ni accents) | ✅ |
+| Symptômes et humeurs | Catalogues + enregistrements avec intensité de 1 à 5 | 🟡 CRUD (règles fines à venir) |
+| Suivi SOPK | Déclaration, manifestations, observations | 🟡 CRUD + contrôle d'accès |
+| Contenus éducatifs | Catégories, articles, recherche par mot-clé | 🟡 CRUD |
 | Assistant | Conversations et messages | 🟡 CRUD (réponse de l'IA à venir) |
-| Calendrier | Règles réelles et estimées d'un mois | ✅ |
-| Statistiques | Tableau de bord, cycles, symptômes, humeurs, SOPK, par période (1M, 3M, 6M, TOUT) | ✅ |
+| Statistiques, calendrier | — | ⏳ à venir |
 
 ✅ terminé · 🟡 partiel · ⏳ non commencé. Détail dans la [feuille de route](#feuille-de-route).
 
@@ -45,10 +44,8 @@ cd gestion-cycle-menstruel
 python -m venv .venv && source .venv/bin/activate     # Windows : .venv\Scripts\activate
 pip install -r requirements.txt
 
-python manage.py makemigrations comptes menstruations suivi_quotidien sopk assistant education
-python manage.py migrate
+python manage.py migrate                               # les migrations sont déjà versionnées dans le dépôt
 python manage.py createsuperuser                       # crée un compte SUPER_ADMIN (email + mot de passe)
-python manage.py charger_catalogues                    # symptômes, humeurs et manifestations SOPK de départ (facultatif)
 python manage.py runserver
 ```
 
@@ -56,6 +53,8 @@ python manage.py runserver
 - Administration Django (catalogues, contenus, comptes) : <http://127.0.0.1:8000/admin/>
 
 > Les emails (mot de passe oublié) s'affichent dans la **console du serveur** en développement.
+
+> Aucune variable d'environnement n'est nécessaire en local : les valeurs par défaut (SQLite, mode debug) conviennent. Si vous modifiez un modèle, générez la migration avec `python manage.py makemigrations` et **versionnez-la**.
 
 ## Premier appel en 3 requêtes
 
@@ -85,7 +84,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/menstruations/ \
 **3. Lire la prédiction** :
 
 ```bash
-curl http://127.0.0.1:8000/api/v1/predictions/courante/ \
+curl http://127.0.0.1:8000/api/v1/predictions/actuelle/ \
   -H "Authorization: Bearer <jetons.acces>"
 ```
 
@@ -137,11 +136,10 @@ gestion-cycle-menstruel/
 │   ├── menstruations/       # Menstruation, Flux, CyclePrediction + services de calcul
 │   │   ├── calculs.py       #   calculs purs (sans base de données)
 │   │   └── services.py      #   règles métier : ajout, modification, suppression, prédiction
-│   ├── suivi_quotidien/     # Symptômes et humeurs (catalogues + enregistrements)
+│   ├── suivi_quotidien/     # Symptômes et humeurs
 │   ├── sopk/                # Suivi SOPK
 │   ├── assistant/           # Conversations et messages
-│   ├── education/           # Catégories et contenus éducatifs, recherche
-│   └── statistiques/        # Statistiques calculées à la demande (sans table)
+│   └── education/           # Catégories et contenus éducatifs
 └── docs/                    # documentation (API, conception, spécification)
 ```
 
@@ -158,10 +156,19 @@ Variables d'environnement (valeurs de développement par défaut) :
 | `DJANGO_ALLOWED_HOSTS` | Hôtes autorisés, séparés par des virgules | `localhost,127.0.0.1` |
 | `DJANGO_EMAIL_BACKEND` | Backend d'envoi d'emails | affichage en console |
 | `DJANGO_DEFAULT_FROM_EMAIL` | Expéditeur des emails | `no-reply@sopk-cycle.local` |
+| `DATABASE_URL` | URL PostgreSQL (production) | SQLite locale `db.sqlite3` |
+| `DJANGO_CORS_ALLOWED_ORIGINS` | Origines du frontend autorisées, séparées par des virgules | aucune |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Origines HTTPS de confiance pour le CSRF (ex. `https://mon-api.onrender.com`) | aucune |
+| `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS` | Serveur SMTP (avec `DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`) | vide, port 587, TLS actif |
+| `DJANGO_SUPERUSER_EMAIL`, `DJANGO_SUPERUSER_PASSWORD` | Compte super admin créé au déploiement par `build.sh` | aucun |
 
-Autres réglages dans `config/settings.py` : durée de vie des jetons (`SIMPLE_JWT`), du code de réinitialisation (`CODE_REINITIALISATION_DUREE`), limites de tentatives (`DEFAULT_THROTTLE_RATES`). La base est SQLite en développement.
+Autres réglages dans `config/settings.py` : durée de vie des jetons (`SIMPLE_JWT`), du code de réinitialisation (`CODE_REINITIALISATION_DUREE`), limites de tentatives (`DEFAULT_THROTTLE_RATES`). La base est SQLite en développement et PostgreSQL dès que `DATABASE_URL` est défini.
 
 > ⚠️ Avant une mise en production : `DEBUG=0`, vraie clé secrète, base PostgreSQL, serveur d'emails réel, HTTPS.
+
+### Déploiement sur Render
+
+Le dépôt contient `build.sh` et `render.yaml`. Le guide pas à pas (base PostgreSQL, Web Service, variables d'environnement, limites du plan gratuit) est dans **[DEPLOIEMENT_RENDER.md](DEPLOIEMENT_RENDER.md)**.
 
 ## Tests
 
@@ -177,8 +184,10 @@ Les tests couvrent les calculs et la prédiction (dont l'exemple chiffré du doc
 
 **Prochaines étapes**
 
-1. Assistant : réponse de l'IA et route `/conversations/{id}/messages/` (version ultérieure).
-2. Figer la forme des statistiques avec l'équipe (réponses provisoires dans la spécification).
-3. Mise en production : PostgreSQL, `DEBUG=0`, CORS pour le front, documentation Swagger.
+1. Aligner les routes et réponses sur la [spécification](docs/specification-api.md) (`/menstruations/{id}/flux/`, `/predictions/courante/`, `/catalogues/...`, `/contenus/`, `/sopk/`…).
+2. Enregistrements quotidiens : un seul par jour et par élément (mise à jour de l'intensité), refus des éléments de catalogue inactifs, dates non futures.
+3. Contenus : recherche par `ContenuSearchService`, `CATEGORIE_NON_VIDE`.
+4. Statistiques, calendrier, réponse de l'IA dans l'assistant.
+5. Contenu initial des catalogues (symptômes, humeurs, manifestations SOPK).
 
 **Limite connue** : l'administration Django écrit directement en base et contourne les services ; l'utiliser en lecture pour les menstruations.

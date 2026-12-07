@@ -1,10 +1,10 @@
-from django.urls import path
 from rest_framework.routers import SimpleRouter
 
-from .views import ManifestationSOPKViewSet, SuiviManifestationSOPKViewSet, SuiviSOPKView
+from .views import ManifestationSOPKViewSet, SuiviManifestationSOPKViewSet, SuiviSOPKViewSet
 
 router = SimpleRouter()
-router.register("sopk/observations", SuiviManifestationSOPKViewSet)
-router.register("catalogues/manifestations-sopk", ManifestationSOPKViewSet)
+router.register("suivis-sopk", SuiviSOPKViewSet)
+router.register("manifestations-sopk", ManifestationSOPKViewSet)
+router.register("observations-sopk", SuiviManifestationSOPKViewSet)
 
-urlpatterns = [path("sopk/", SuiviSOPKView.as_view()), *router.urls]
+urlpatterns = router.urls

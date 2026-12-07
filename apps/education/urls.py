@@ -4,6 +4,6 @@ from .views import CategorieViewSet, ContenuEducatifViewSet
 
 router = SimpleRouter()
 router.register("categories", CategorieViewSet)
-router.register("contenus", ContenuEducatifViewSet)
+router.register("contenus-educatifs", ContenuEducatifViewSet)
 
 urlpatterns = router.urls

@@ -9,7 +9,6 @@ urlpatterns = [
     path("api/v1/", include("apps.sopk.urls")),
     path("api/v1/", include("apps.assistant.urls")),
     path("api/v1/", include("apps.education.urls")),
-    path("api/v1/", include("apps.statistiques.urls")),
 ]
 
 # Erreurs hors DRF : JSON sous /api/, pages Django ailleurs

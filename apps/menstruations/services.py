@@ -7,8 +7,7 @@
 Les vues et serializers ne contiennent aucune règle : ils appellent ces services.
 Toute règle non respectée lève RegleMetierError (convertie en réponse 400).
 """
-import calendar
-from datetime import date, timedelta
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -325,14 +324,8 @@ class CyclePredictionService:
             getattr(derniere, c) == getattr(resultat, c) for c in CyclePredictionService.CHAMPS
         ):
             return derniere
-        # « La plus récente » se lit par dateCalcul : deux calculs rapprochés ne doivent
-        # jamais avoir la même valeur (l'horloge de Windows n'a qu'une précision d'environ
-        # 15 ms), sinon `actuelle()` pourrait renvoyer l'ancienne prédiction.
-        maintenant = timezone.now()
-        if derniere and maintenant <= derniere.date_calcul:
-            maintenant = derniere.date_calcul + timedelta(microseconds=1)
         return CyclePrediction.objects.create(
-            utilisateur=utilisateur, date_calcul=maintenant, **resultat._asdict()
+            utilisateur=utilisateur, date_calcul=timezone.now(), **resultat._asdict()
         )
 
     @staticmethod
@@ -347,35 +340,3 @@ class CyclePredictionService:
             return None
         retard = (timezone.localdate() - prediction.date_debut_estimee).days
         return retard if retard > 0 else None
-
-
-class CalendrierService:
-    """Écran Calendrier : le réel et l'estimé d'un mois, toujours distingués."""
-
-    @staticmethod
-    def mois(utilisateur, annee, mois):
-        """Retourne (menstruations réelles du mois, règles estimées ou None).
-
-        - réelles : toute menstruation dont les jours de saignement (début à finRegles)
-          touchent le mois, même si elle commence le mois précédent ;
-        - estimées : seulement si la prédiction est complète ET que ses jours de règles
-          estimés touchent ce mois ; sinon None (prédiction partielle, absente, ou autre mois).
-        """
-        debut_mois = date(annee, mois, 1)
-        fin_mois = date(annee, mois, calendar.monthrange(annee, mois)[1])
-        reelles = Menstruation.objects.filter(
-            utilisateur=utilisateur, date_debut__lte=fin_mois, fin_regles__gte=debut_mois
-        ).order_by("date_debut")
-        prediction = CyclePredictionService.actuelle(utilisateur.pk)
-        estimees = None
-        if (
-            prediction is not None
-            and prediction.date_debut_estimee is not None
-            and prediction.date_debut_estimee <= fin_mois
-            and prediction.fin_regles_estimee >= debut_mois
-        ):
-            estimees = {
-                "debut": prediction.date_debut_estimee,
-                "fin": prediction.fin_regles_estimee,
-            }
-        return list(reelles), estimees
