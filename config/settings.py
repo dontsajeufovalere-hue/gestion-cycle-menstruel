@@ -171,3 +171,13 @@ EMAIL_HOST_USER = os.environ.get("DJANGO_EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("DJANGO_EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.environ.get("DJANGO_EMAIL_USE_TLS", "1") == "1"
 DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_DEFAULT_FROM_EMAIL", "no-reply@sopk-cycle.local")
+
+# Assistant settings (désactivés par défaut)
+ASSISTANT_FOURNISSEUR = os.environ.get("ASSISTANT_FOURNISSEUR", "simule")
+ASSISTANT_INCLURE_CONTEXTE = os.environ.get("ASSISTANT_INCLURE_CONTEXTE", "0") == "1"
+ASSISTANT_DELAI_SECONDES = int(os.environ.get("ASSISTANT_DELAI_SECONDES", "30"))
+ASSISTANT_MAX_TOKENS = int(os.environ.get("ASSISTANT_MAX_TOKENS", "512"))
+
+# GEMINI settings (optionnels)
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODELE = os.environ.get("GEMINI_MODELE", "models/gemini-1.0")

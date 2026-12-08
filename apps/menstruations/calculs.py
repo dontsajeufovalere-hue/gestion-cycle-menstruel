@@ -58,11 +58,16 @@ def calculer_prediction(
     durees_regles: Sequence[int],
     durees_reelles: Sequence[int],
     duree_profil: Optional[int],
+    en_sopk: bool = False,
 ) -> PredictionCalculee:
     """Applique les formules de la section 7.3 (au moins une menstruation requise).
 
     - Cycle de référence inconnu -> prédiction partielle (durée des règles seule).
     - Sinon -> prédiction complète.
+
+    Le message explicatif informe sur la base du calcul et signale les limites.
+    Le paramètre `en_sopk` permet d'ajouter un contexte SOPK sans nécessiter
+    d'accès à la base de données dans ce module purement calculationnel.
     """
     duree_regles = moyenne_arrondie(durees_regles)
     cycle = duree_cycle_de_reference(durees_reelles, duree_profil)
@@ -89,6 +94,16 @@ def calculer_prediction(
     else:
         message = (
             f"Estimation basée sur la durée de cycle habituelle de votre profil ({cycle} jours)."
+        )
+
+    # Ajout du contexte SOPK si demandé (déjà formaté par le service)
+    if en_sopk:
+        message += (
+            " Veuillez noter que votre suivi SOPK est actif : les prédictions "
+            "sont estimées en fonction de vos cycles réels et peuvent varier "
+            "dû aux variations liées au SOPK. Ces informations ne constituent "
+            "en aucun cas un diagnostic médical. Consultez un professionnel "
+            "de santé pour un suivi adapté."
         )
 
     return PredictionCalculee(

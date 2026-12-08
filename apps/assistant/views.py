@@ -20,6 +20,6 @@ class MessageViewSet(ProprietaireMixin, viewsets.ModelViewSet):
     ordering_fields = ["date_envoi"]
 
     def perform_create(self, serializer):
-        # Une utilisatrice n'écrit que ses propres messages ; la réponse de l'IA viendra
-        # du module Assistant (version ultérieure).
+        # Une utilisatrice n'écrit que ses propres messages ;
+        # la réponse de l'IA est gérée par le service Assistant (voir services.py).
         serializer.save(auteur=Message.Auteur.UTILISATEUR)

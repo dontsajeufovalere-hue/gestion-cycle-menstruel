@@ -4,15 +4,15 @@
 - MenstruationService     : ajout / modification / suppression + recalcul des dateFin.
 - CyclePredictionService  : trois situations de prédiction, enregistrement dans CyclePrediction.
 
-Les vues et serializers ne contiennent aucune règle : ils appellent ces services.
-Toute règle non respectée lève RegleMetierError (convertie en réponse 400).
+Les règles de contextualisation (SOPK, limites) sont appliquées dans les
+services ; les vues et serializers n'ont aucune règle métier.
 """
 from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
-from apps.comptes.models import Profil
+from apps.comptes.models import Profil, Utilisateur
 from common.exceptions import RegleMetierError
 from common.validators import DUREE_REGLES_MAX, DUREE_REGLES_MIN
 
@@ -317,7 +317,7 @@ class CyclePredictionService:
             return None
 
         resultat = calculs.calculer_prediction(
-            d["debuts"][-1], d["durees_regles"], d["cycles_reels"], d["duree_profil"]
+            d["debuts"][-1], d["durees_regles"], d["cycles_reels"], d["duree_profil"], utilisateur
         )
         derniere = CyclePrediction.objects.filter(utilisateur=utilisateur).first()  # -date_calcul
         if derniere and all(
