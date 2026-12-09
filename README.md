@@ -26,11 +26,11 @@ L'utilisatrice enregistre ses menstruations, note ses symptômes et son humeur, 
 | Comptes | Inscription, connexion JWT, déconnexion, mot de passe oublié/changé, profil, suppression du compte | ✅ |
 | Menstruations | Ajout, modification, suppression avec règles de cohérence ; flux journalier | ✅ |
 | Prédictions | Prochaine menstruation estimée (complète ou partielle), retard conservé | ✅ |
-| Symptômes et humeurs | Catalogues + enregistrements avec intensité de 1 à 5 | 🟡 CRUD (règles fines à venir) |
-| Suivi SOPK | Déclaration, manifestations, observations | 🟡 CRUD + contrôle d'accès |
-| Contenus éducatifs | Catégories, articles, recherche par mot-clé | 🟡 CRUD |
-| Assistant | Conversations et messages | 🟡 CRUD (réponse de l'IA à venir) |
-| Statistiques, calendrier | — | ⏳ à venir |
+| Symptômes et humeurs | Catalogues + enregistrements avec intensité de 1 à 5 | ✅|
+| Suivi SOPK | Déclaration, manifestations, observations | ✅ |
+| Contenus éducatifs | Catégories, articles, recherche par mot-clé | ✅ |
+| Assistant | Conversations et messages | ✅ |
+| Statistiques, calendrier | ✅ |
 
 ✅ terminé · 🟡 partiel · ⏳ non commencé. Détail dans la [feuille de route](#feuille-de-route).
 
